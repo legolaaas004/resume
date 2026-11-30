@@ -1520,6 +1520,23 @@ select.input,
   }
 }
 
+/* 分享链接：只读预览 */
+.shared-readonly #blockMatch .actions-row,
+.shared-readonly #generateStatus,
+.shared-readonly #blockMatch .paste-box,
+.shared-readonly #blockEdit .field-switch,
+.shared-readonly #actionsMain,
+.shared-readonly #resetAll,
+.shared-readonly #copyShare { display: none !important; }
+.shared-readonly textarea.field-input,
+.shared-readonly #blockMatch input,
+.shared-readonly #blockMatch textarea {
+  background: var(--panel-2);
+  color: var(--muted);
+  cursor: default;
+}
+.shared-readonly #blockActions .actions-grid { grid-template-columns: 1fr; }
+
 </style>
 </head>
 <body>
@@ -2230,38 +2247,12 @@ select.input,
       }
     }
 
-    var policy = lengthPolicy(field.kind, origLen);
     var diff = newLen - origLen;
 
-    if (field.minChars && newLen < field.minChars) {
-      level = 'error';
-      messages.push('太短：至少 ' + field.minChars + ' 字（原文 ' + origLen + ' 字，最多只能少 ' + (origLen - field.minChars) + ' 字），当前 ' + newLen + ' 字');
-    }
-
-    if (field.maxChars && newLen > field.maxChars) {
-      level = 'error';
-      messages.push('超过 ' + field.maxChars + ' 字（当前 ' + newLen + ' 字）：必须压到 ' + field.maxChars + ' 字以内才能保证一行');
-    }
-
-    // 中文要点已经用 maxChars/minChars 管理长度：只要在“原文最多短 3 字”到“一行上限”之间都算合格。
-    // 不再额外要求写到某个“目标字数”，避免为了凑长度注水。
-    if (!field.maxChars) {
-      if (newLen > origLen + policy.maxHard) {
-        level = 'error';
-        messages.push('比原文多 ' + diff + ' 字，超过可接受长度（最多约 ' + (origLen + policy.maxHard) + ' 字），会导致 PDF 版面变乱');
-      } else if (newLen > origLen + policy.maxWarn) {
-        if (level !== 'error') level = 'warn';
-        messages.push('比原文多 ' + diff + ' 字，建议压缩到 ' + (origLen + policy.maxWarn) + ' 字以内，保持视觉整齐');
-      }
-
-      if (newLen < policy.minLen) {
-        if (level !== 'error') level = 'warn';
-        messages.push('比原文少 ' + (-diff) + ' 字，内容偏短，建议贴近原文长度');
-      }
-    }
-
+    // 字数只作为信息展示，不再拦截导出；由用户自己决定是否调整到一行。
+    // 数字、空值等硬性错误仍然保留。
     if (!messages.length) {
-      messages.push('字数与数字均与原文对齐');
+      messages.push('数字与内容检查通过');
     }
 
     return {
@@ -3617,7 +3608,8 @@ select.input,
     candidates: { zh: {}, en: {} },
     choices: { zh: {}, en: {} },
     aiSnapshot: null,
-    lastExport: null
+    lastExport: null,
+    readOnly: false
   };
 
   var els = {};
@@ -3645,6 +3637,32 @@ select.input,
     '运筹', '优化', '商业洞察', '策略', '品牌', '营销', '活动策划', '客户', '销售', '运营', '数据',
     '分析', '报表开发', '需求分析', '产品设计', '项目推进', '落地', '效率', '降本', '增长策略'
   ];
+  var KEYWORD_SYNONYMS = [
+    ['数据分析', '数据洞察', '业务分析', '数据挖掘', '商业分析'],
+    ['用户增长', '增长', '拉新', '留存', '用户运营'],
+    ['活动运营', '活动策划', '活动效果', '活动评估', '活动复盘'],
+    ['产品经理', '产品规划', '产品设计', '需求分析', '用户需求'],
+    ['物流', '供应链', '仓储', '履约', '配送', '库存'],
+    ['电商', '跨境电商', '平台运营', '店铺运营', '电商运营'],
+    ['数据看板', '可视化', '报表', 'BI'],
+    ['AI', '人工智能', '生成式AI', '大模型', 'AI工具', 'AI应用'],
+    ['市场调研', '竞品分析', '用户研究', '市场分析'],
+    ['项目管理', '项目推进', '跨部门', '跨职能'],
+    ['数据治理', '数据清洗', '数据质量'],
+    ['合规', '风控', '审计'],
+    ['翻译', '双语', '本地化'],
+    ['内容运营', '内容策划', '内容营销']
+  ];
+  var SYNONYM_MAP = {};
+  var SYNONYM_TERMS = [];
+  KEYWORD_SYNONYMS.forEach(function (group) {
+    group.forEach(function (term) {
+      SYNONYM_MAP[term.toLowerCase()] = group;
+      if (KEYWORD_DICT.indexOf(term) < 0) SYNONYM_TERMS.push(term);
+    });
+  });
+  KEYWORD_DICT = KEYWORD_DICT.concat(SYNONYM_TERMS);
+
   var STOP_WORDS = ('a an the and or of to in for on with at by from as is are be will can we you your our their this that these those etc plus using use good strong ability work working team teams role job company candidate experience years year including other new more than into across within about who what when where how all any may must should have has had not but if then so up out off over under per via').split(' ');
   var KEYWORD_GROUPS = { autoliv: true, prudential: true, bytedance: true, xinan: true };
 
@@ -3913,8 +3931,7 @@ select.input,
 
     var switcher = null;
     var btnOriginal = null;
-    var btn1 = null;
-    var btn2 = null;
+    var btnGenerated = null;
     if (field.id !== 'head_position') {
       switcher = document.createElement('span');
       switcher.className = 'field-switch';
@@ -3922,17 +3939,12 @@ select.input,
       btnOriginal.type = 'button';
       btnOriginal.textContent = '原文';
       btnOriginal.dataset.switch = 'original';
-      btn1 = document.createElement('button');
-      btn1.type = 'button';
-      btn1.textContent = '生成1';
-      btn1.dataset.switch = '1';
-      btn2 = document.createElement('button');
-      btn2.type = 'button';
-      btn2.textContent = '生成2';
-      btn2.dataset.switch = '2';
+      btnGenerated = document.createElement('button');
+      btnGenerated.type = 'button';
+      btnGenerated.textContent = '生成';
+      btnGenerated.dataset.switch = 'generated';
       switcher.appendChild(btnOriginal);
-      switcher.appendChild(btn1);
-      switcher.appendChild(btn2);
+      switcher.appendChild(btnGenerated);
       right.appendChild(switcher);
     }
 
@@ -3944,21 +3956,25 @@ select.input,
     ta.value = vals[field.id] == null ? field.original : vals[field.id];
     ta.rows = Math.max(2, Math.min(9, Math.ceil(field.original.length / 42)));
     ta.spellcheck = false;
+    ta.readOnly = state.readOnly;
 
     var cand = candidatesFor(tplId);
     var choiceStore = choicesFor(tplId);
     if (choiceStore[field.id] == null) choiceStore[field.id] = 'original';
     var initialChoice = choiceStore[field.id];
-    if (field.id !== 'head_position' && (initialChoice === '1' || initialChoice === '2') &&
-        cand[field.id] && cand[field.id][initialChoice] != null) {
-      ta.value = cand[field.id][initialChoice];
+    if (initialChoice === '2') initialChoice = (cand[field.id] && cand[field.id]['1'] != null) ? '1' : 'original';
+    if (field.id !== 'head_position' && initialChoice === '1' && cand[field.id] && cand[field.id]['1'] != null) {
+      ta.value = cand[field.id]['1'];
       vals[field.id] = ta.value;
+    } else {
+      choiceStore[field.id] = 'original';
     }
 
     function currentChoice() {
       var c = choiceStore[field.id] || 'original';
+      if (c === '2') c = '1';
       if (c === 'original' && Core.normalizeText(ta.value) !== Core.normalizeText(field.original)) c = '';
-      if (c !== 'original' && !(cand[field.id] && cand[field.id][c] != null)) c = 'original';
+      if (c === '1' && !(cand[field.id] && cand[field.id]['1'] != null)) c = 'original';
       return c;
     }
 
@@ -3966,24 +3982,22 @@ select.input,
       if (!switcher) return;
       var c = currentChoice();
       btnOriginal.classList.toggle('active', c === 'original');
-      btn1.classList.toggle('active', c === '1');
-      btn2.classList.toggle('active', c === '2');
-      btn1.disabled = !(cand[field.id] && cand[field.id]['1'] != null);
-      btn2.disabled = !(cand[field.id] && cand[field.id]['2'] != null);
+      btnGenerated.classList.toggle('active', c === '1');
+      btnGenerated.disabled = !(cand[field.id] && cand[field.id]['1'] != null);
       btnOriginal.title = '显示模板原文';
-      btn1.title = btn1.disabled ? '生成后可用' : '显示生成 1';
-      btn2.title = btn2.disabled ? '生成后可用' : '显示生成 2';
+      btnGenerated.title = btnGenerated.disabled ? '生成后可用' : '显示生成版本';
     }
 
     function setFieldMode(mode) {
       var next;
       if (mode === 'original') {
         next = field.original;
+        choiceStore[field.id] = 'original';
       } else {
-        next = cand[field.id] && cand[field.id][mode];
+        next = cand[field.id] && cand[field.id]['1'];
         if (next == null) return;
+        choiceStore[field.id] = '1';
       }
-      choiceStore[field.id] = mode;
       ta.value = next;
       vals[field.id] = next;
       if (field.id === 'head_position') {
@@ -4000,8 +4014,7 @@ select.input,
       schedulePreview(120);
     }
     if (btnOriginal) btnOriginal.addEventListener('click', function () { setFieldMode('original'); });
-    if (btn1) btn1.addEventListener('click', function () { setFieldMode('1'); });
-    if (btn2) btn2.addEventListener('click', function () { setFieldMode('2'); });
+    if (btnGenerated) btnGenerated.addEventListener('click', function () { setFieldMode('generated'); });
 
     var meta = document.createElement('div');
     meta.className = 'field-meta';
@@ -4038,8 +4051,9 @@ select.input,
     ta.addEventListener('input', function () {
       vals[field.id] = ta.value;
       var c = choiceStore[field.id] || 'original';
-      if ((c === '1' || c === '2') && cand[field.id]) {
-        cand[field.id][c] = ta.value;
+      if (c === '2') c = '1';
+      if (c === '1' && cand[field.id]) {
+        cand[field.id]['1'] = ta.value;
       } else if (c === 'original' && Core.normalizeText(ta.value) !== Core.normalizeText(field.original)) {
         choiceStore[field.id] = '';
       }
@@ -4267,10 +4281,7 @@ select.input,
       var mustOneLine = !!(hard && f.kind === 'bullet');
       if (el.refresh) el.refresh();
       if (mustOneLine && st.newLines > 1) {
-        state.lineErrors[f.id] = f.label + '：在 A4 上占 ' + st.newLines + ' 行，必须压到 1 行';
-        el.msg.hidden = false;
-        el.msg.className = 'field-msg error';
-        el.msg.textContent = '排版 ' + st.newLines + ' 行，需压到 1 行';
+        warns++;
         return;
       }
       if (more > 0) warns++;
@@ -4405,9 +4416,6 @@ select.input,
         if (r.level === 'error') problems.push(f.label + '：' + r.messages.join('；'));
       });
     }
-    Object.keys(state.lineErrors || {}).forEach(function (id) {
-      problems.push(state.lineErrors[id]);
-    });
     return problems;
   }
 
@@ -4471,11 +4479,20 @@ select.input,
     return out;
   }
 
+  function containsAsciiTerm(text, term) {
+    var re = new RegExp('(^|[^A-Za-z0-9])' + escapeRegExp(term) + '(?=$|[^A-Za-z0-9])', 'i');
+    return re.test(String(text || ''));
+  }
+
   function extractFromJd(jd) {
     var text = String(jd || '');
     var found = [];
     KEYWORD_DICT.forEach(function (k) {
-      if (text.toLowerCase().indexOf(k.toLowerCase()) >= 0) found.push(k);
+      if (/^[A-Za-z0-9+#.]+$/.test(k)) {
+        if (containsAsciiTerm(text, k)) found.push(k);
+      } else if (text.toLowerCase().indexOf(k.toLowerCase()) >= 0) {
+        found.push(k);
+      }
     });
     var english = text.match(/[A-Za-z][A-Za-z0-9+#.\-]{1,}/g) || [];
     english.forEach(function (word) {
@@ -4488,23 +4505,35 @@ select.input,
 
   function activeKeywords() {
     var manual = splitKeywords(metaFor(state.tplId).keywords);
-    if (manual.length) return dedupe(manual);
-    return extractFromJd(metaFor(state.tplId).jd);
+    var extracted = extractFromJd(metaFor(state.tplId).jd);
+    return dedupe(manual.concat(extracted)).slice(0, 40);
+  }
+
+  function keywordVariants(keyword) {
+    return SYNONYM_MAP[String(keyword || '').toLowerCase()] || [String(keyword || '')];
   }
 
   function keywordCount(text, keyword) {
     var hay = String(text || '').toLowerCase();
-    var needle = String(keyword || '').toLowerCase();
-    if (!needle) return 0;
-    var count = 0;
-    var from = 0;
-    while (true) {
-      var at = hay.indexOf(needle, from);
-      if (at < 0) break;
-      count++;
-      from = at + needle.length;
-    }
-    return count;
+    var total = 0;
+    keywordVariants(keyword).forEach(function (variant) {
+      var needle = String(variant || '').toLowerCase();
+      if (!needle) return;
+      if (/^[a-z0-9+#.]+$/i.test(needle)) {
+        var re = new RegExp('(^|[^a-z0-9])' + escapeRegExp(needle) + '(?=$|[^a-z0-9])', 'gi');
+        var matches = hay.match(re);
+        if (matches) total += matches.length;
+        return;
+      }
+      var from = 0;
+      while (true) {
+        var at = hay.indexOf(needle, from);
+        if (at < 0) break;
+        total++;
+        from = at + needle.length;
+      }
+    });
+    return total;
   }
 
   function renderKeywordPanel() {
@@ -4536,9 +4565,12 @@ select.input,
   }
 
   function highlightKeywordSections(doc, keywords) {
-    var list = (keywords || []).filter(function (k) { return String(k).length >= 2; });
+    var expanded = [];
+    (keywords || []).forEach(function (k) {
+      keywordVariants(k).forEach(function (v) { if (String(v).length >= 2) expanded.push(v); });
+    });
+    var list = dedupe(expanded).sort(function (a, b) { return b.length - a.length; });
     if (!list.length || !doc || !doc.body) return;
-    list = dedupe(list.slice().sort(function (a, b) { return b.length - a.length; }));
     var pattern = new RegExp(list.map(escapeRegExp).join('|'), 'gi');
     var active = false;
     var nodes = [];
@@ -4611,6 +4643,7 @@ select.input,
     '用具体工程动作代替宽泛抽象名词，减少“进行了……的优化”“实现了……的提升”这类不增加新语义的名词化表达。',
     '从整份简历看：每段经历保留明确的技术重点，删除重复的能力描述；同一能力只在最有力的地方出现一次。',
     '岗位关键词必须自然出现在“项目经历”和“实习”的要点里，不能只放在头部或技能行；核心关键词整份简历至少出现 2 次，分布到不同经历，不堆砌。',
+    '关键词尽量多覆盖：同一个意思用不同同义表达（如数据分析/数据洞察/业务分析，用户增长/增长/拉新/留存），同义词也算覆盖，不要反复使用同一个词；优先覆盖 JD 核心词，不为了覆盖生硬堆砌。',
     '灵活体现 AI 工具在具体工作中的应用：根据岗位和原文，在项目/实习中选择合适的场景写 AI 如何辅助分析、评估、内容生产或网站搭建等；不要固定写一条“AI应用探索”口号，也不要虚构 AI 项目、数字或成果。',
     '价值观、自我评价、软性优势只放在“综合优势”，不要塞进项目或实习经历。',
     '技能行必须具体到能力：Excel 数据透视表、VBA、PPT 制作、Python/SQL/Quick BI，以及 AI 应用与网站搭建；不要只罗列软件名。语言能力只做必要调整。',
@@ -4867,6 +4900,7 @@ select.input,
         '风格': '简约、商务、正式、书面化，不口语',
         '关键词位置': '必须出现在项目经历和实习要点，不能只放技能行',
         '关键词频次': '核心关键词整份简历至少 2 次，分布到不同经历，不堆砌',
+        '同义替换': '同一意思用不同同义表达，同义词算覆盖，不机械重复',
         'AI应用': '根据岗位与原文灵活写 AI 工具的实际用途，不固定口号、不虚构成果',
         '价值观': '只放在综合优势',
         '技能': '具体到 Excel 透视表/VBA、PPT、Python/SQL/Quick BI、AI 应用与网站搭建',
@@ -4925,29 +4959,14 @@ select.input,
     els.btnGenerate.textContent = '生成中…';
     try {
       var messages = buildAiMessages(tpl, position, jd);
-      var temps = [0.35, 0.8];
-      var maps = [null, null];
-      var lastError = null;
-      var shortDropped = 0;
-      for (var i = 0; i < 2; i++) {
-        setGenerateStatus('正在生成 2 个版本（' + (i + 1) + '/2）…', 'busy');
-        try {
-          var variantMessages = messages.concat([{
-            role: 'user',
-            content: '这是第 ' + (i + 1) + '/2 个版本：请换一种表达方式（句式、动词、信息顺序不同），事实、数字和关键词不变；仍然必须满足每条的 minLength / maxLength，并保持自然、不注水。'
-          }]);
-          var content = await callAi(variantMessages, 4000, temps[i]);
-          var parsed = Core.parseFieldPayload(content, loc.fields);
-          var checked = sanitizeMap(parsed, tpl);
-          shortDropped += checked.dropped;
-          if (Object.keys(checked.map).length) maps[i] = checked.map;
-        } catch (e) {
-          lastError = e;
-        }
-      }
-      if (!maps[0] && !maps[1]) {
+      setGenerateStatus('正在生成…', 'busy');
+      var content = await callAi(messages, 4000, 0.5);
+      var parsed = Core.parseFieldPayload(content, loc.fields);
+      var checked = sanitizeMap(parsed, tpl);
+      var shortDropped = checked.dropped;
+      if (!Object.keys(checked.map).length) {
         if (shortDropped) throw new Error('AI 返回的文本低于原文减 3 字，已全部丢弃，请重试');
-        throw (lastError || new Error('AI 没有返回可解析的字段'));
+        throw new Error('AI 没有返回可解析的字段');
       }
 
       var prev = {
@@ -4962,15 +4981,11 @@ select.input,
       var known = {};
       loc.fields.forEach(function (f) { known[f.id] = true; });
 
-      maps.forEach(function (map, index) {
-        if (!map) return;
-        Object.keys(map).forEach(function (id) {
-          if (!known[id] || id === 'head_position') return;
-          var text = Core.normalizeText(map[id]);
-          if (!text) return;
-          if (!state.candidates[tpl.id][id]) state.candidates[tpl.id][id] = {};
-          state.candidates[tpl.id][id][String(index + 1)] = text;
-        });
+      Object.keys(checked.map).forEach(function (id) {
+        if (!known[id] || id === 'head_position') return;
+        var text = Core.normalizeText(checked.map[id]);
+        if (!text) return;
+        state.candidates[tpl.id][id] = { '1': text };
       });
 
       var vals = valuesFor(tpl.id);
@@ -4985,7 +5000,6 @@ select.input,
         } else {
           state.choices[tpl.id][f.id] = 'original';
           vals[f.id] = f.original;
-          if (pack && pack['2'] != null) filledFields++;
         }
       });
       if (!filledFields) throw new Error('AI 返回了内容，但没有可用的简历字段');
@@ -4999,10 +5013,10 @@ select.input,
       await refreshPreview(true);
 
       var problems = validateEverything();
-      var msg = 'AI 生成：已填入 ' + filledFields + ' 个要点的版本，默认使用生成 1';
+      var msg = 'AI 生成：已填入 ' + filledFields + ' 个要点';
       if (shortDropped) msg += '；' + shortDropped + ' 条低于原文减 3 字，已丢弃';
       if (problems.length) {
-        msg += '；' + problems.length + ' 项数字/长度有问题，已在下面标红，修好再导出';
+        msg += '；' + problems.length + ' 项数字/内容有问题，已在下面标红，修好再导出';
         setGenerateStatus(msg, 'error');
       } else {
         setGenerateStatus(msg, 'ok');
@@ -5072,10 +5086,10 @@ select.input,
     } catch (e) { /* 忽略 */ }
 
     var problems = validateEverything();
-    var msg = label + '：已填入生成 1，共 ' + applied + ' 条';
+    var msg = label + '：已填入生成版本，共 ' + applied + ' 条';
     if (shortDropped) msg += '；' + shortDropped + ' 条低于原文减 3 字，已丢弃';
     if (problems.length) {
-      msg += '；' + problems.length + ' 项数字/长度有问题，已在下面标红，修好再导出';
+      msg += '；' + problems.length + ' 项数字/内容有问题，已在下面标红，修好再导出';
       setGenerateStatus(msg, 'error');
     } else {
       setGenerateStatus(msg, 'ok');
@@ -5387,6 +5401,7 @@ select.input,
   }
 
   function scheduleSave() {
+    if (state.readOnly) return;
     clearTimeout(saveTimer);
     saveTimer = setTimeout(function () {
       try {
@@ -5518,7 +5533,8 @@ select.input,
 
     syncInputsFromMeta();
     if (hashState) {
-      showBanner('已载入链接里的简历版本：可以直接查看、微调或重新导出。', 'warn');
+      state.readOnly = true;
+      showBanner('这是分享链接的只读预览，内容不可修改。', 'warn');
     }
     return true;
   }
@@ -5540,6 +5556,28 @@ select.input,
   }
 
   /* ---------------- 初始化与事件 ---------------- */
+
+  function applyReadOnlyUI() {
+    if (!state.readOnly) return;
+    document.body.classList.add('shared-readonly');
+    var editor = document.querySelector('.editor');
+    if (editor) {
+      editor.querySelectorAll('input, textarea, select').forEach(function (el) {
+        el.disabled = true;
+      });
+      editor.querySelectorAll('.field-switch').forEach(function (el) { el.style.display = 'none'; });
+    }
+    ['btnGenerate', 'btnAiSettings', 'btnPrompt', 'btnUndo', 'btnApplyPaste', 'resetAll', 'copyShare', 'btnTrackTop'].forEach(function (id) {
+      var el = byId(id);
+      if (el) el.style.display = 'none';
+    });
+    var actions = els.actionsMain;
+    if (actions) actions.style.display = 'none';
+    var tplButtons = document.querySelectorAll('#tplSwitch button');
+    Array.prototype.forEach.call(tplButtons, function (b) { b.disabled = true; });
+    var trackerTab = document.querySelector('#mainTabs button[data-view="tracker"]');
+    if (trackerTab) trackerTab.disabled = true;
+  }
 
   function initSplitter() {
     var layout = els.resumeView;
@@ -5823,6 +5861,7 @@ select.input,
     } else {
       state.stale = true;
     }
+    if (state.readOnly) applyReadOnlyUI();
     setStatus('');
   }
 
