@@ -3342,16 +3342,16 @@ select.input,
     }
     var all = T.load();
     var s = T.stats(all);
-    var W = 1440;
-    var topbarH = 64;
+    var W = 1200;
     var left = 72;
     var innerW = W - left * 2;
-    var statsTop = topbarH + 82;
-    var statsH = 76;
-    var tableY = statsTop + statsH + 28;
-    var rowH = 64;
-    var footer = 52;
-    var H = tableY + 40 + rows.length * rowH + footer;
+    var titleY = 56;
+    var statsTop = 128;
+    var statsH = 72;
+    var tableY = statsTop + statsH + 26;
+    var rowH = 56;
+    var footer = 48;
+    var H = tableY + 38 + rows.length * rowH + footer;
     var scale = 2;
     var canvas = document.createElement('canvas');
     canvas.width = W * scale;
@@ -3363,34 +3363,15 @@ select.input,
     ctx.fillStyle = '#f5f6f7';
     ctx.fillRect(0, 0, W, H);
 
-    // 顶栏
-    ctx.fillStyle = '#ffffff';
-    ctx.fillRect(0, 0, W, topbarH);
-    ctx.strokeStyle = '#e3e6ea';
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.moveTo(0, topbarH - .5);
-    ctx.lineTo(W, topbarH - .5);
-    ctx.stroke();
+    // 只保留标题和日期，不再画顶部品牌 / 本机版
     ctx.fillStyle = '#17191d';
     ctx.textAlign = 'left';
-    ctx.font = '600 16px -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif';
-    ctx.fillText('简历生成器 · Resume Tailor', 26, 39);
-    ctx.fillStyle = '#667085';
-    ctx.textAlign = 'right';
-    ctx.font = '400 12px -apple-system, "PingFang SC", sans-serif';
-    ctx.fillText('本机版', W - 26, 38);
-
-    // 标题
-    ctx.textAlign = 'left';
-    ctx.fillStyle = '#17191d';
     ctx.font = '600 22px -apple-system, "PingFang SC", sans-serif';
-    ctx.fillText('投递跟踪', left, topbarH + 38);
+    ctx.fillText('投递跟踪', left, titleY);
     ctx.fillStyle = '#667085';
     ctx.textAlign = 'right';
     ctx.font = '400 12px -apple-system, "PingFang SC", sans-serif';
-    ctx.fillText('截至 ' + T.today(), W - left, topbarH + 36);
-    ctx.textAlign = 'left';
+    ctx.fillText('截至 ' + T.today(), W - left, titleY - 2);
 
     // 统计
     var stats = [
@@ -3404,6 +3385,7 @@ select.input,
     ];
     var sw = innerW / stats.length;
     ctx.strokeStyle = '#e3e6ea';
+    ctx.lineWidth = 1;
     ctx.beginPath();
     ctx.moveTo(left, statsTop);
     ctx.lineTo(W - left, statsTop);
@@ -3420,23 +3402,19 @@ select.input,
       }
       ctx.fillStyle = '#17191d';
       ctx.textAlign = 'left';
-      ctx.font = '600 23px -apple-system, "PingFang SC", sans-serif';
-      ctx.fillText(String(item[1]), x + 14, statsTop + 34);
+      ctx.font = '600 22px -apple-system, "PingFang SC", sans-serif';
+      ctx.fillText(String(item[1]), x + 14, statsTop + 32);
       ctx.fillStyle = '#667085';
       ctx.font = '400 11px -apple-system, "PingFang SC", sans-serif';
-      ctx.fillText(item[0], x + 14, statsTop + 55);
+      ctx.fillText(item[0], x + 14, statsTop + 53);
     });
 
-    // 表头
+    // 只保留到“投递日期”的四列
     var cols = [
-      { label: '公司', x: 0, w: 190 },
-      { label: '岗位', x: 190, w: 180 },
-      { label: '进度', x: 370, w: 120 },
-      { label: '投递日期', x: 490, w: 130 },
-      { label: '薪资', x: 620, w: 120 },
-      { label: '备注', x: 740, w: 220 },
-      { label: '链接', x: 960, w: 220 },
-      { label: '简历', x: 1180, w: 116 }
+      { label: '公司', x: 0, w: 280 },
+      { label: '岗位', x: 280, w: 280 },
+      { label: '进度', x: 560, w: 240 },
+      { label: '投递日期', x: 800, w: 256 }
     ];
     ctx.textAlign = 'center';
     ctx.fillStyle = '#667085';
@@ -3450,26 +3428,25 @@ select.input,
     ctx.lineTo(W - left, tableY + 27);
     ctx.stroke();
 
-    // 行
     var y = tableY + 27;
     rows.forEach(function (r) {
-      var cy = y + rowH / 2 + 4;
-      var info = T.statusInfo(r.status);
+      var cy = y + rowH / 2 + 5;
 
+      // 四列全部同一基线居中，避免公司/岗位一高一低
       ctx.textAlign = 'center';
       ctx.fillStyle = '#17191d';
       ctx.font = '500 14px -apple-system, "PingFang SC", sans-serif';
-      ctx.fillText(fitText(ctx, r.company || '（未填公司）', cols[0].w - 16), left + cols[0].x + cols[0].w / 2, cy - 8);
-      ctx.fillStyle = '#667085';
-      ctx.font = '400 12px -apple-system, "PingFang SC", sans-serif';
-      ctx.fillText(fitText(ctx, r.position || '—', cols[1].w - 16), left + cols[1].x + cols[1].w / 2, cy + 12);
+      ctx.fillText(fitText(ctx, r.company || '（未填公司）', cols[0].w - 20), left + cols[0].x + cols[0].w / 2, cy);
 
-      // 进度下拉框样式
+      ctx.fillStyle = '#17191d';
+      ctx.font = '400 13px -apple-system, "PingFang SC", sans-serif';
+      ctx.fillText(fitText(ctx, r.position || '—', cols[1].w - 20), left + cols[1].x + cols[1].w / 2, cy);
+
+      var info = T.statusInfo(r.status);
       var sx = left + cols[2].x + (cols[2].w - 96) / 2;
-      var sy = cy - 22;
+      var sy = cy - 21;
       ctx.strokeStyle = '#cfd4da';
-      ctx.lineWidth = 1;
-      roundRect(ctx, sx, sy, 96, 32, 6);
+      roundRect(ctx, sx, sy, 96, 30, 6);
       ctx.stroke();
       ctx.fillStyle = '#17191d';
       ctx.textAlign = 'center';
@@ -3477,34 +3454,15 @@ select.input,
       ctx.fillText(fitText(ctx, info.label, 64), sx + 48, cy + 1);
       ctx.strokeStyle = '#667085';
       ctx.beginPath();
-      ctx.moveTo(sx + 80, cy - 7);
-      ctx.lineTo(sx + 84, cy - 3);
-      ctx.lineTo(sx + 88, cy - 7);
+      ctx.moveTo(sx + 79, cy - 6);
+      ctx.lineTo(sx + 83, cy - 2);
+      ctx.lineTo(sx + 87, cy - 6);
       ctx.stroke();
 
-      ctx.textAlign = 'center';
       ctx.fillStyle = '#17191d';
+      ctx.textAlign = 'center';
       ctx.font = '400 13px -apple-system, "PingFang SC", sans-serif';
-      ctx.fillText(fitText(ctx, r.date || '—', cols[3].w - 16), left + cols[3].x + cols[3].w / 2, cy);
-      ctx.fillText(fitText(ctx, r.salary || '—', cols[4].w - 16), left + cols[4].x + cols[4].w / 2, cy);
-      ctx.fillStyle = '#667085';
-      ctx.font = '400 12px -apple-system, "PingFang SC", sans-serif';
-      ctx.fillText(fitText(ctx, r.note || '—', cols[5].w - 16), left + cols[5].x + cols[5].w / 2, cy);
-
-      ctx.textAlign = 'center';
-      ctx.fillStyle = '#1a7f37';
-      ctx.font = '400 11px -apple-system, "PingFang SC", sans-serif';
-      ctx.fillText(fitText(ctx, r.link ? r.link.replace(/^https?:\/\//, '') : '—', cols[6].w - 16), left + cols[6].x + cols[6].w / 2, cy);
-
-      // 打开文件夹按钮
-      var bx = left + cols[7].x + 12;
-      ctx.strokeStyle = '#cfd4da';
-      roundRect(ctx, bx, cy - 16, 92, 32, 6);
-      ctx.stroke();
-      ctx.fillStyle = '#17191d';
-      ctx.textAlign = 'center';
-      ctx.font = '400 11px -apple-system, "PingFang SC", sans-serif';
-      ctx.fillText('打开文件夹', bx + 46, cy + 4);
+      ctx.fillText(fitText(ctx, r.date || '—', cols[3].w - 20), left + cols[3].x + cols[3].w / 2, cy);
 
       y += rowH;
       ctx.strokeStyle = '#e3e6ea';
@@ -3517,7 +3475,7 @@ select.input,
     ctx.textAlign = 'left';
     ctx.fillStyle = '#8c959f';
     ctx.font = '400 11px -apple-system, "PingFang SC", sans-serif';
-    ctx.fillText('由简历生成器导出 · ' + T.today(), left, H - 28);
+    ctx.fillText('由简历生成器导出 · ' + T.today(), left, H - 24);
 
     canvas.toBlob(function (blob) {
       if (!blob) { setStatus('图片生成失败，请重试。', 'error'); return; }
